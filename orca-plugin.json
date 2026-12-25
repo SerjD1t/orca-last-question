@@ -1,0 +1,22 @@
+{
+  "manifestVersion": 2,
+  "id": "last-question",
+  "name": "Last Question for Orca",
+  "version": "1.1.0",
+  "license": "MIT",
+  "repository": "https://github.com/SerjD1t/orca-last-question",
+  "description": "Jump to your latest message in the current Orca chat. Press Alt + Minus on Windows or Option + Minus on macOS. Supports the English and Russian interfaces.",
+  "engines": { "orca": ">=1.4.322" },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "main.mjs",
+  "capabilities": [{ "kind": "notifications:show" }],
+  "contributes": {
+    "commands": [
+      { "id": "jump", "title": "Chat — Jump to my last question" }
+    ],
+    "keybindings": [
+      { "command": "jump", "key": "Alt+Minus" }
+    ]
+  }
+}
