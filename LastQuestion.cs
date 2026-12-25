@@ -25,12 +25,31 @@ internal static class LastQuestion
             return String.Equals(app.ProcessName, "Orca", StringComparison.OrdinalIgnoreCase);
     }
 
+    private static int Activate(bool probe, Action invoke, Action expand)
+    {
+        var action = invoke ?? expand;
+        if (action == null) return 5;
+        if (!probe) action();
+        return 0;
+    }
+
+    private static bool TestActivation()
+    {
+        int calls = 0;
+        Action invoke = () => calls += 1;
+        Action expand = () => calls += 10;
+        return Activate(true, null, expand) == 0 && calls == 0 &&
+               Activate(false, invoke, expand) == 0 && calls == 1 &&
+               Activate(false, null, expand) == 0 && calls == 11 &&
+               Activate(false, null, null) == 5 && calls == 11;
+    }
+
     private static int Jump(bool probe)
     {
         var window = GetForegroundWindow();
         if (!IsOrca(window)) return 1;
         const int ControlType = 30003, Name = 30005, Offscreen = 30022;
-        const int Button = 50000, Toolbar = 50021, Invoke = 10000, Legacy = 10018;
+        const int Button = 50000, Toolbar = 50021, Invoke = 10000, ExpandCollapse = 10005;
         const TreeScope descendants = TreeScope.TreeScope_Descendants;
         IUIAutomation uia = new CUIAutomation();
         var root = uia.ElementFromHandle(window);
@@ -54,16 +73,19 @@ internal static class LastQuestion
         if (target == null) return 4;
         if (target.CurrentIsEnabled == 0) return 5;
 
-        // Chromium can expose ExpandCollapse instead of Invoke for a button with
-        // aria-expanded. Its accessible default action still activates the marker.
+        // The current rail marker has aria-expanded=false. Chromium exposes
+        // Expand instead of Invoke here. Legacy DoDefaultAction can silently
+        // do nothing when Orca already considers the last turn current.
         var invoke = target.GetCurrentPattern(Invoke) as IUIAutomationInvokePattern;
-        var legacy = invoke == null ? target.GetCurrentPattern(Legacy) as IUIAutomationLegacyIAccessiblePattern : null;
-        if (invoke == null && legacy == null) return 5;
+        Action expand = null;
+        if (invoke == null)
+        {
+            var pattern = target.GetCurrentPattern(ExpandCollapse) as IUIAutomationExpandCollapsePattern;
+            if (pattern != null && pattern.CurrentExpandCollapseState == ExpandCollapseState.ExpandCollapseState_Collapsed)
+                expand = pattern.Expand;
+        }
         if (GetForegroundWindow() != window || !IsOrca(window)) return 1;
-        if (probe) return 0;
-        if (invoke != null) invoke.Invoke();
-        else legacy.DoDefaultAction();
-        return 0;
+        return Activate(probe, invoke == null ? null : new Action(invoke.Invoke), expand);
     }
 
     [MTAThread]
@@ -74,7 +96,7 @@ internal static class LastQuestion
             if (args.Length == 0) return Jump(false);
             if (args.Length == 1 && args[0] == "--probe") return Jump(true);
             if (args.Length == 1 && args[0] == "--test")
-                return LastMarker.IsMatch("Сообщение 12 из 12: вопрос") &&
+                return TestActivation() && LastMarker.IsMatch("Сообщение 12 из 12: вопрос") &&
                     LastMarker.IsMatch("Message 1 of 1: hello") &&
                     !LastMarker.IsMatch("Сообщение 2 из 12: вопрос") &&
                     !LastMarker.IsMatch("Message 1 of 10: Message 10 of 10: x") &&
