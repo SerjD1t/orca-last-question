@@ -48,6 +48,47 @@ test('refuses multiple visible chats or duplicate targets', () => {
   assert.equal(findTarget(rail(last, last), ax).code, 3)
 })
 
+// Exercise the entire JXA command against a simulated accessibility tree.
+// In particular, losing focus must never activate the previously selected button.
+function macCommand({ trusted = true, changed = false, enabled = true, appName = 'Orca' } = {}) {
+  const marker = { AXRole: 'AXButton', AXDescription: 'Message 2 of 2: prompt', AXEnabled: enabled }
+  const toolbar = { AXRole: 'AXToolbar', AXTitle: 'Your messages', AXChildren: [marker] }
+  const win = { AXRole: 'AXWindow', AXChildren: [toolbar] }
+  const actions = []
+  let reads = 0
+  const $ = Object.assign(x => x, {
+    NSWorkspace: { sharedWorkspace: { frontmostApplication: {
+      processIdentifier: 1, localizedName: appName, bundleURL: { lastPathComponent: appName + '.app' }
+    } } },
+    AXIsProcessTrusted: () => trusted,
+    AXUIElementCreateApplication: () => ({
+      get AXFocusedWindow() { return changed && reads++ ? {} : win }
+    }),
+    AXUIElementSetAttributeValue: () => 0,
+    AXUIElementCopyAttributeValue(node, key, out) {
+      out[0] = node[key]
+      return out[0] === undefined ? -1 : 0
+    },
+    AXUIElementPerformAction(node, action) {
+      actions.push([node === marker, action])
+      return 0
+    },
+    CFEqual: Object.is
+  })
+  const result = runInNewContext(mac + '\nrun([])', {
+    $, Ref: () => [], ObjC: { import() {}, bindFunction() {}, unwrap: x => x }
+  })
+  return { result, actions }
+}
+
+test('macOS presses only the last button in the same foreground window', () => {
+  assert.deepEqual(macCommand(), { result: '0', actions: [[true, 'AXPress']] })
+  assert.deepEqual(macCommand({ changed: true }), { result: '1', actions: [] })
+  assert.deepEqual(macCommand({ trusted: false }), { result: '7', actions: [] })
+  assert.deepEqual(macCommand({ appName: 'Another' }), { result: '1', actions: [] })
+  assert.deepEqual(macCommand({ enabled: false }), { result: '5', actions: [] })
+})
+
 test('ignores repeated keydown while running and stays silent on success', async () => {
   let count = 0
   const run = createHandler({}, async () => { count++; return 0 })
